@@ -13,6 +13,12 @@ CHANNEL = os.environ["CHANNEL_ID"]
 FEEDS = [
     "https://feeds.bbci.co.uk/ukrainian/rss.xml",
     "https://www.ukrinform.ua/rss/block-lastnews",
+    "https://www.pravda.com.ua/rss/",
+    "https://suspilne.media/rss/news.xml",
+    "https://nv.ua/rss/all.xml",
+    "https://tsn.ua/rss/full.rss",
+    "https://espreso.tv/rss",
+    "https://rss.unian.net/site/news_ukr.rss",
 ]
 
 SEEN_FILE = "seen.json"
