@@ -6,7 +6,7 @@ on:
       - bot-features-2-10
   pull_request:
     branches:
-      - main
+      - add-news-sources-main-2026-12
 
 jobs:
   test:
