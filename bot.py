@@ -201,6 +201,11 @@ def select_new_groups(groups, seen_ids):
     return new_groups, duplicate_matches
 
 
+def telegram_text_units(value):
+    # Telegram measures message length in UTF-16 code units.
+    return len(value.encode("utf-16-le")) // 2
+
+
 def format_news(group):
     item = group[0]
     category = classify(item)
@@ -210,20 +215,32 @@ def format_news(group):
         f"Збіг у {len(sources)} джерелах"
         if len(sources) >= 2 else "Одне джерело — потрібне додаткове підтвердження"
     )
-    # Bound each field so the final HTML message stays below Telegram's 4096-char limit.
-    title = html.escape(item["title"][:300])
-    body = html.escape(editorial_text(item)[:900])
-    source_line = ", ".join(html.escape(s[:80]) for s in sources[:4])
-    link = html.escape(item["link"][:1400], quote=True)
+    title_raw = item["title"][:180]
+    body_raw = editorial_text(item)[:550]
+    source_line = ", ".join(html.escape(s[:45]) for s in sources[:3])
+    link_raw = item["link"][:900]
     label = "🚨 <b>МОЖЛИВО ТЕРМІНОВО</b>\n" if urgent else ""
-    message = (
-        f"{label}<b>{title}</b>\n\n{body}\n\n"
-        f"🏷 {html.escape(category)}\n"
-        f"🔎 {html.escape(corroboration)}\n"
-        f"📰 {source_line}\n\n"
-        f'<a href="{link}">Читати першоджерело</a>'
-    )
-    return message[:4000]
+    def build():
+        return (
+            f"{label}<b>{html.escape(title_raw)}</b>\n\n{html.escape(body_raw)}\n\n"
+            f"🏷 {html.escape(category)}\n"
+            f"🔎 {html.escape(corroboration)}\n"
+            f"📰 {source_line}\n\n"
+            f'<a href="{html.escape(link_raw, quote=True)}">Читати першоджерело</a>'
+        )
+    message = build()
+    while telegram_text_units(message) > 3900 and body_raw:
+        body_raw = body_raw[:max(0, len(body_raw) - 100)]
+        message = build()
+    while telegram_text_units(message) > 3900 and title_raw:
+        title_raw = title_raw[:max(0, len(title_raw) - 30)]
+        message = build()
+    while telegram_text_units(message) > 3900 and link_raw:
+        link_raw = link_raw[:max(0, len(link_raw) - 100)]
+        message = build()
+    if telegram_text_units(message) > 3900:
+        raise ValueError("News message exceeds Telegram's safe length limit")
+    return message
 
 
 def make_digest(items, day):
@@ -238,7 +255,7 @@ def make_digest(items, day):
             f"• <b>{title}</b> ({category})",
             f'<a href="{link}">Джерело</a>',
         ]
-        if len("\n".join(lines + addition + ["Автоматична добірка за матеріалами RSS-джерел."])) > 3900:
+        if telegram_text_units("\n".join(lines + addition + ["Автоматична добірка за матеріалами RSS-джерел."])) > 3900:
             break
         lines.extend(addition)
     lines.append("\nАвтоматична добірка за матеріалами RSS-джерел.")
@@ -304,9 +321,13 @@ def main():
     if now.hour >= 20 and not digest_sent:
         digest = make_digest(daily, today)
         if digest:
-            telegram_send(digest)
-            # Mark sent only after Telegram confirms a successful delivery.
-            state["digest_date"] = today
+            try:
+                telegram_send(digest)
+            except Exception as error:
+                # Keep the date unset so the next scheduled run can retry.
+                print(f"DIGEST ERROR | {error}")
+            else:
+                state["digest_date"] = today
 
     state.update({
         "daily_date": today,
