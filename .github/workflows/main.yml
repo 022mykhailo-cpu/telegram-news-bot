@@ -1,18 +1,22 @@
-
 name: Telegram News Bot
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    # Run twice per hour; a free private-repository Actions quota is limited.
+    - cron: "*/30 * * * *"
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: telegram-news-bot
+  cancel-in-progress: false
+
 jobs:
   publish:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 5
     steps:
       - name: Get repository
         uses: actions/checkout@v4
@@ -26,16 +30,12 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHANNEL_ID: ${{ secrets.CHANNEL_ID }}
-        run: |
-          echo "START BOT"
-          pwd
-          ls -la
-          python -u ./bot.py
-          echo "BOT FINISHED"
+        run: python -u ./bot.py
 
-      - name: Save published news history
+      - name: Save bot history and statistics
+        if: always()
         run: |
           git config user.name "News Bot"
           git config user.email "news-bot@users.noreply.github.com"
-          git add seen.json
-          git diff --cached --quiet || (git commit -m "Update news history" && git push)
+          git add seen.json state.json stats.json
+          git diff --cached --quiet || (git commit -m "Update bot state and statistics" && git push)
