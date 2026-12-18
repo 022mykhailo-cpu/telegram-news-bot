@@ -5,6 +5,13 @@ on:
     branches:
       - add-news-sources-main-2026-12
     paths:
+      - "bot.py"
+      - ".github/workflows/rss-check.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "bot.py"
       - ".github/workflows/rss-check.yml"
   workflow_dispatch:
 
