@@ -187,6 +187,20 @@ def telegram_send(text):
     return result
 
 
+def select_new_groups(groups, seen_ids):
+    """Skip an event if any item in its group was already published."""
+    new_groups = []
+    duplicate_matches = 0
+    for group in groups:
+        ids = [canonical_id(item) for item in group]
+        if any(identifier in seen_ids for identifier in ids):
+            seen_ids.update(ids)
+            duplicate_matches += max(1, len(group) - 1)
+            continue
+        new_groups.append(group)
+    return new_groups, duplicate_matches
+
+
 def format_news(group):
     item = group[0]
     category = classify(item)
@@ -196,17 +210,20 @@ def format_news(group):
         f"Збіг у {len(sources)} джерелах"
         if len(sources) >= 2 else "Одне джерело — потрібне додаткове підтвердження"
     )
-    title = html.escape(item["title"])
-    body = html.escape(editorial_text(item))
-    source_line = ", ".join(html.escape(s) for s in sources[:5])
+    # Bound each field so the final HTML message stays below Telegram's 4096-char limit.
+    title = html.escape(item["title"][:300])
+    body = html.escape(editorial_text(item)[:900])
+    source_line = ", ".join(html.escape(s[:80]) for s in sources[:4])
+    link = html.escape(item["link"][:1400], quote=True)
     label = "🚨 <b>МОЖЛИВО ТЕРМІНОВО</b>\n" if urgent else ""
-    return (
+    message = (
         f"{label}<b>{title}</b>\n\n{body}\n\n"
         f"🏷 {html.escape(category)}\n"
         f"🔎 {html.escape(corroboration)}\n"
         f"📰 {source_line}\n\n"
-        f'<a href="{html.escape(item["link"], quote=True)}">Читати першоджерело</a>'
+        f'<a href="{link}">Читати першоджерело</a>'
     )
+    return message[:4000]
 
 
 def make_digest(items, day):
@@ -214,11 +231,16 @@ def make_digest(items, day):
         return None
     lines = [f"<b>Головні новини дня — {html.escape(day)}</b>"]
     for item in items[:12]:
-        lines.append(
-            f"• <b>{html.escape(item['title'])}</b> "
-            f"({html.escape(item.get('category', 'Інше'))})"
-        )
-        lines.append(f'<a href="{html.escape(item["link"], quote=True)}">Джерело</a>')
+        title = html.escape(item["title"][:180])
+        category = html.escape(item.get("category", "Інше")[:40])
+        link = html.escape(item["link"][:500], quote=True)
+        addition = [
+            f"• <b>{title}</b> ({category})",
+            f'<a href="{link}">Джерело</a>',
+        ]
+        if len("\n".join(lines + addition + ["Автоматична добірка за матеріалами RSS-джерел."])) > 3900:
+            break
+        lines.extend(addition)
     lines.append("\nАвтоматична добірка за матеріалами RSS-джерел.")
     return "\n".join(lines)
 
@@ -226,8 +248,9 @@ def make_digest(items, day):
 def main():
     now = local_now()
     state = load_json(STATE_FILE, {})
-    seen = set(load_json(SEEN_FILE, []))
-    seen.update(state.get("seen_ids", []))
+    # Keep insertion order so trimming preserves the most recently seen IDs.
+    seen_order = list(dict.fromkeys(load_json(SEEN_FILE, []) + state.get("seen_ids", [])))
+    seen = set(seen_order)
     daily = state.get("daily_items", [])
     today = now.date().isoformat()
     if state.get("daily_date") != today:
@@ -245,14 +268,13 @@ def main():
             print(f"RSS ERROR | {source} | {error}")
 
     groups = group_similar(all_items)
-    new_groups = []
-    duplicate_count = 0
+    new_groups, duplicate_count = select_new_groups(groups, seen)
+    # Preserve recently encountered IDs in a deterministic order.
     for group in groups:
-        ids = [canonical_id(item) for item in group]
-        if all(identifier in seen for identifier in ids):
-            duplicate_count += max(0, len(group) - 1)
-            continue
-        new_groups.append(group)
+        for item in group:
+            identifier = canonical_id(item)
+            if identifier in seen and identifier not in seen_order:
+                seen_order.append(identifier)
 
     published = 0
     category_counts = Counter()
@@ -263,7 +285,10 @@ def main():
         published = 1
         duplicate_count += max(0, len(group) - 1)
         for item in group:
-            seen.add(canonical_id(item))
+            identifier = canonical_id(item)
+            seen.add(identifier)
+            if identifier not in seen_order:
+                seen_order.append(identifier)
         representative = group[0]
         category = classify(representative)
         category_counts[category] += 1
@@ -280,15 +305,16 @@ def main():
         digest = make_digest(daily, today)
         if digest:
             telegram_send(digest)
-        state["digest_date"] = today
+            # Mark sent only after Telegram confirms a successful delivery.
+            state["digest_date"] = today
 
     state.update({
         "daily_date": today,
         "daily_items": daily,
-        "seen_ids": list(seen)[-MAX_SEEN:],
+        "seen_ids": seen_order[-MAX_SEEN:],
         "last_run": now.isoformat(),
     })
-    seen_list = list(seen)[-MAX_SEEN:]
+    seen_list = seen_order[-MAX_SEEN:]
     save_json(SEEN_FILE, seen_list)
     save_json(STATE_FILE, state)
 
