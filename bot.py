@@ -276,7 +276,7 @@ def main():
 
     # One daily digest, checked on every scheduled run in Kyiv local time.
     digest_sent = state.get("digest_date") == today
-    if now.hour == 20 and now.minute < 30 and not digest_sent:
+    if now.hour >= 20 and not digest_sent:
         digest = make_digest(daily, today)
         if digest:
             telegram_send(digest)
