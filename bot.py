@@ -127,6 +127,29 @@ def canonical_id(item):
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+TITLE_STOPWORDS = {
+    "але", "або", "для", "від", "після", "перед", "через", "щодо",
+    "цей", "ця", "це", "так", "що", "як", "вже", "ще", "про",
+    "the", "and", "for", "with", "from", "this", "that",
+}
+
+
+def title_tokens(title):
+    return tokens(title) - TITLE_STOPWORDS
+
+
+def title_matches_history(title, history, threshold=0.80):
+    current = title_tokens(title)
+    if len(current) < 3:
+        return False
+    for old_title in history:
+        previous = title_tokens(old_title)
+        shared = len(current & previous)
+        if shared >= 3 and shared / min(len(current), len(previous)) >= threshold:
+            return True
+    return False
+
+
 def group_similar(items, threshold=0.68):
     groups = []
     for item in items:
@@ -187,13 +210,18 @@ def telegram_send(text):
     return result
 
 
-def select_new_groups(groups, seen_ids):
-    """Skip an event if any item in its group was already published."""
+def select_new_groups(groups, seen_ids, seen_titles=None):
+    """Skip events already seen by stable ID or by a similar headline from history."""
+    seen_titles = seen_titles or []
     new_groups = []
     duplicate_matches = 0
     for group in groups:
         ids = [canonical_id(item) for item in group]
-        if any(identifier in seen_ids for identifier in ids):
+        repeated_title = any(
+            title_matches_history(item["title"], seen_titles)
+            for item in group
+        )
+        if any(identifier in seen_ids for identifier in ids) or repeated_title:
             seen_ids.update(ids)
             duplicate_matches += max(1, len(group) - 1)
             continue
@@ -268,6 +296,8 @@ def main():
     # Keep insertion order so trimming preserves the most recently seen IDs.
     seen_order = list(dict.fromkeys(load_json(SEEN_FILE, []) + state.get("seen_ids", [])))
     seen = set(seen_order)
+    # Keep headline history because RSS GUIDs/URLs often change when an old story is republished.
+    seen_titles = list(dict.fromkeys(state.get("seen_titles", [])))
     daily = state.get("daily_items", [])
     today = now.date().isoformat()
     if state.get("daily_date") != today:
@@ -285,7 +315,7 @@ def main():
             print(f"RSS ERROR | {source} | {error}")
 
     groups = group_similar(all_items)
-    new_groups, duplicate_count = select_new_groups(groups, seen)
+    new_groups, duplicate_count = select_new_groups(groups, seen, seen_titles)
     # Preserve recently encountered IDs in a deterministic order.
     for group in groups:
         for item in group:
@@ -306,6 +336,9 @@ def main():
             seen.add(identifier)
             if identifier not in seen_order:
                 seen_order.append(identifier)
+            title = item.get("title", "").strip()
+            if title and title not in seen_titles:
+                seen_titles.append(title)
         representative = group[0]
         category = classify(representative)
         category_counts[category] += 1
@@ -333,6 +366,7 @@ def main():
         "daily_date": today,
         "daily_items": daily,
         "seen_ids": seen_order[-MAX_SEEN:],
+        "seen_titles": seen_titles[-MAX_SEEN:],
         "last_run": now.isoformat(),
     })
     seen_list = seen_order[-MAX_SEEN:]
