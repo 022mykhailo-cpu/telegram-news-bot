@@ -43,6 +43,32 @@ class NewsProcessingTests(unittest.TestCase):
         self.assertIn(bot.canonical_id(items[1]), seen)
         self.assertGreaterEqual(duplicates, 1)
 
+    def test_duplicate_headline_is_caught_across_different_rss_ids(self):
+        old_item = {
+            "id": "old-rss-guid",
+            "title": "Уряд ухвалив нове рішення щодо підтримки українських фермерів",
+        }
+        republished_item = {
+            "id": "new-rss-guid",
+            "title": "Уряд ухвалив нове рішення щодо підтримки фермерів українських",
+        }
+        fresh, duplicates = bot.select_new_groups(
+            [[republished_item]], set(), [old_item["title"]]
+        )
+        self.assertEqual(fresh, [])
+        self.assertGreaterEqual(duplicates, 1)
+
+    def test_different_story_is_not_blocked_by_title_history(self):
+        item = {
+            "id": "new-story",
+            "title": "Збірна України перемогла суперника у фіналі турніру",
+        }
+        fresh, _ = bot.select_new_groups(
+            [[item]], set(),
+            ["Уряд ухвалив нове рішення щодо підтримки українських фермерів"],
+        )
+        self.assertEqual(fresh, [[item]])
+
     def test_empty_digest_is_not_created(self):
         self.assertIsNone(bot.make_digest([], "2026-12-18"))
 
