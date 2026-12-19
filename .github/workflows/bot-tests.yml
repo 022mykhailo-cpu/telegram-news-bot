@@ -1,0 +1,25 @@
+name: Bot offline tests
+
+on:
+  push:
+    branches:
+      - bot-features-2-10
+  pull_request:
+    branches:
+      - add-news-sources-main-2026-12
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check syntax
+        run: python -m py_compile bot.py
+      - name: Run offline tests
+        env:
+          TELEGRAM_BOT_TOKEN: test-token
+          CHANNEL_ID: "@test-channel"
+        run: python -m unittest discover -s tests -v
