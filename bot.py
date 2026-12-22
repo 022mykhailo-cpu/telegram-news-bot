@@ -200,6 +200,22 @@ def is_old_title(title, history):
     return False
 
 
+def filter_new_groups(groups, seen, title_history):
+    candidates = []
+    duplicate_groups = []
+    for group in groups:
+        aliases = [alias for item in group for alias in item_aliases(item)]
+        already_seen = any(alias in seen for alias in aliases)
+        already_published_title = any(
+            is_old_title(item["title"], title_history) for item in group
+        )
+        if already_seen or already_published_title:
+            duplicate_groups.append(group)
+        else:
+            candidates.append(group)
+    return candidates, duplicate_groups
+
+
 def format_news(group):
     item = group[0]
     title = html.escape(item["title"][:220])
@@ -275,16 +291,16 @@ def main():
         return
 
     groups = group_similar(all_items)
-    candidates = []
-    duplicate_count = 0
-    for group in groups:
-        aliases = [alias for item in group for alias in item_aliases(item)]
-        already_seen = any(alias in seen for alias in aliases)
-        already_published_title = any(is_old_title(item["title"], title_history) for item in group)
-        if already_seen or already_published_title:
-            duplicate_count += 1
-            continue
-        candidates.append(group)
+    candidates, duplicate_groups = filter_new_groups(groups, seen, title_history)
+    duplicate_count = len(duplicate_groups)
+
+    # Learn alternate IDs/URLs for stories already published in earlier runs.
+    for duplicate_group in duplicate_groups:
+        for item in duplicate_group:
+            for alias in item_aliases(item):
+                if alias not in seen:
+                    seen_order.append(alias)
+                    seen.add(alias)
 
     candidates.sort(
         key=lambda group: max((item.get("published", 0) for item in group), default=0),
@@ -294,6 +310,14 @@ def main():
     print(f"New stories: {len(candidates)} | duplicates skipped: {duplicate_count}")
 
     if not candidates:
+        seen_order = seen_order[-MAX_SEEN:]
+        state.update({
+            "seen_ids": seen_order,
+            "seen_titles": title_history[-MAX_TITLES:],
+            "last_run": datetime.now(timezone.utc).isoformat(),
+        })
+        save_json(SEEN_FILE, seen_order)
+        save_json(STATE_FILE, state)
         print("No new stories.")
         return
 
