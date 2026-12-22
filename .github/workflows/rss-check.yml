@@ -1,0 +1,64 @@
+name: RSS feed validation
+
+on:
+  push:
+    branches:
+      - add-news-sources-main-2026-12
+    paths:
+      - "bot.py"
+      - ".github/workflows/rss-check.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "bot.py"
+      - ".github/workflows/rss-check.yml"
+  workflow_dispatch:
+
+jobs:
+  validate-feeds:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check all six RSS feeds (read-only)
+        run: |
+          python - <<'PY'
+          import urllib.request
+          import xml.etree.ElementTree as ET
+
+          feeds = [
+              ("УП", "https://www.pravda.com.ua/rss/"),
+              ("Суспільне", "https://suspilne.media/rss/news.xml"),
+              ("NV", "https://nv.ua/rss/all.xml"),
+              ("ТСН", "https://tsn.ua/rss/full.rss"),
+              ("Еспресо", "https://espreso.tv/rss"),
+              ("УНІАН", "https://rss.unian.net/site/news_ukr.rss"),
+          ]
+
+          failed = 0
+          for name, url in feeds:
+              try:
+                  request = urllib.request.Request(
+                      url,
+                      headers={"User-Agent": "Mozilla/5.0 (compatible; RSSValidator/1.0)"}
+                  )
+                  with urllib.request.urlopen(request, timeout=25) as response:
+                      status = response.status
+                      payload = response.read(5_000_000)
+                  root = ET.fromstring(payload)
+                  entries = root.findall(".//item")
+                  if not entries:
+                      entries = root.findall(".//{*}entry")
+                  if not entries:
+                      raise ValueError("XML valid, but no RSS item or Atom entry found")
+                  title = entries[0].findtext("title")
+                  if title is None:
+                      title = entries[0].findtext("{*}title")
+                  print(f"OK | {name} | HTTP {status} | {len(entries)} entries | {title or 'no title'}")
+              except Exception as error:
+                  failed += 1
+                  print(f"FAIL | {name} | {type(error).__name__}: {error}")
+
+          print(f"\nSummary: {len(feeds) - failed}/{len(feeds)} feeds passed")
+          if failed:
+              raise SystemExit(1)
+          PY
