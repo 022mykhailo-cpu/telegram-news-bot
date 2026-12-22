@@ -1,6 +1,10 @@
 
 name: Telegram News Bot
 
+concurrency:
+  group: telegram-news-bot-${{ github.ref }}
+  cancel-in-progress: false
+
 on:
   schedule:
     - cron: "*/10 * * * *"
