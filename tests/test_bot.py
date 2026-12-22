@@ -91,11 +91,11 @@ class NewsBotTests(unittest.TestCase):
             self.assertFalse(os.path.exists(path + ".tmp"))
 
     def test_parse_rss_feed(self):
-        xml = b"""<?xml version='1.0'?><rss><channel><item>
+        xml = """<?xml version='1.0'?><rss><channel><item>
         <title>Тестова новина</title><link>https://example.com/1</link>
         <guid>guid-1</guid><description>Опис</description>
         <pubDate>Mon, 21 Dec 2026 10:00:00 GMT</pubDate>
-        </item></channel></rss>"""
+        </item></channel></rss>""".encode("utf-8")
         class FakeResponse:
             def __enter__(self):
                 return self
