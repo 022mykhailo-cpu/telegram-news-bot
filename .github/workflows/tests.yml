@@ -24,5 +24,7 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Verify approved feed list
         run: python -c "import bot; names = [name for name, _ in bot.FEEDS]; assert len(names) == 6; assert 'Суспільне' not in names and 'Еспресо' not in names; print(names)"
+      - name: Validate live RSS feeds (read-only)
+        run: python validate_feeds.py
       - name: Check syntax
         run: python -m py_compile bot.py tests/test_bot.py
