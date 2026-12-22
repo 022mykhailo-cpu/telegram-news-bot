@@ -47,7 +47,7 @@ def save_json(path, value):
 
 def clean_text(value):
     value = re.sub(r"<[^>]+>", " ", value or "")
-    return html.unescape(re.sub(r"\s+, " ", value)).strip()
+    return html.unescape(re.sub(r"\s+", " ", value)).strip()
 
 
 def child_text(element, names):
